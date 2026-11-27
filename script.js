@@ -1,21 +1,34 @@
 'use strict';
 
+///////////////////////////////////////
+// WORKOUT CLASSES
+
 class Workout {
   date = new Date();
   id = (Date.now() + '').slice(-10);
   clicks = 0;
 
   constructor(coords, distance, duration) {
-    // this.date = ...
-    // this.id = ...
-    this.coords = coords; // [lat, lng]
-    this.distance = distance; // in km
-    this.duration = duration; // in min
+    this.coords = coords;
+    this.distance = distance;
+    this.duration = duration;
   }
 
   _setDescription() {
-    // prettier-ignore
-    const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    const months = [
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December',
+    ];
 
     this.description = `${this.type[0].toUpperCase()}${this.type.slice(1)} on ${
       months[this.date.getMonth()]
@@ -38,7 +51,6 @@ class Running extends Workout {
   }
 
   calcPace() {
-    // min/km
     this.pace = this.duration / this.distance;
     return this.pace;
   }
@@ -50,24 +62,19 @@ class Cycling extends Workout {
   constructor(coords, distance, duration, elevationGain) {
     super(coords, distance, duration);
     this.elevationGain = elevationGain;
-    // this.type = 'cycling';
     this.calcSpeed();
     this._setDescription();
   }
 
   calcSpeed() {
-    // km/h
     this.speed = this.distance / (this.duration / 60);
     return this.speed;
   }
 }
 
-// const run1 = new Running([39, -12], 5.2, 24, 178);
-// const cycling1 = new Cycling([39, -12], 27, 95, 523);
-// console.log(run1, cycling1);
-
 ///////////////////////////////////////
-// APPLICATION ARCHITECTURE
+// APPLICATION ELEMENTS
+
 const form = document.querySelector('.form');
 const containerWorkouts = document.querySelector('.workouts');
 const inputType = document.querySelector('.form__input--type');
@@ -76,139 +83,204 @@ const inputDuration = document.querySelector('.form__input--duration');
 const inputCadence = document.querySelector('.form__input--cadence');
 const inputElevation = document.querySelector('.form__input--elevation');
 
+///////////////////////////////////////
+// APPLICATION
+
 class App {
   #map;
   #mapZoomLevel = 13;
   #mapEvent;
   #workouts = [];
 
+  // Default location: Auckland, New Zealand
+  #defaultCoords = [-36.8485, 174.7633];
+
   constructor() {
-    // Get user's position
+    this._getLocalStorage();
     this._getPosition();
 
-    // Get data from local storage
-    this._getLocalStorage();
-
-    // Attach event handlers
     form.addEventListener('submit', this._newWorkout.bind(this));
+
     inputType.addEventListener('change', this._toggleElevationField);
+
     containerWorkouts.addEventListener('click', this._moveToPopup.bind(this));
   }
 
+  ///////////////////////////////////////
+  // GET USER POSITION
+
   _getPosition() {
-    if (navigator.geolocation)
-      navigator.geolocation.getCurrentPosition(
-        this._loadMap.bind(this),
-        function () {
-          alert('Could not get your position');
-        }
-      );
+    if (!navigator.geolocation) {
+      console.warn('Geolocation is not supported by this browser.');
+      this._loadMapWithDefaultLocation();
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      this._loadMap.bind(this),
+      error => {
+        console.warn('Geolocation error:', error.message);
+        this._loadMapWithDefaultLocation();
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 10000,
+        maximumAge: 60000,
+      },
+    );
   }
 
-  _loadMap(position) {
-    const { latitude } = position.coords;
-    const { longitude } = position.coords;
-    // console.log(`https://www.google.pt/maps/@${latitude},${longitude}`);
+  ///////////////////////////////////////
+  // LOAD DEFAULT LOCATION
 
+  _loadMapWithDefaultLocation() {
+    this._loadMap({
+      coords: {
+        latitude: this.#defaultCoords[0],
+        longitude: this.#defaultCoords[1],
+      },
+    });
+  }
+
+  ///////////////////////////////////////
+  // LOAD MAP
+
+  _loadMap(position) {
+    const { latitude, longitude } = position.coords;
     const coords = [latitude, longitude];
 
+    // Initialise Leaflet map
     this.#map = L.map('map').setView(coords, this.#mapZoomLevel);
 
-    L.tileLayer('https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png', {
+    // OpenStreetMap tiles
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution:
         '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      maxZoom: 19,
     }).addTo(this.#map);
 
-    // Handling clicks on map
+    // Handle map clicks
     this.#map.on('click', this._showForm.bind(this));
 
+    // Render previously saved workout markers
     this.#workouts.forEach(work => {
       this._renderWorkoutMarker(work);
     });
   }
 
+  ///////////////////////////////////////
+  // SHOW FORM
+
   _showForm(mapE) {
     this.#mapEvent = mapE;
+
     form.classList.remove('hidden');
     inputDistance.focus();
   }
 
+  ///////////////////////////////////////
+  // HIDE FORM
+
   _hideForm() {
-    // Empty inputs
-    inputDistance.value = inputDuration.value = inputCadence.value = inputElevation.value =
-      '';
+    inputDistance.value =
+      inputDuration.value =
+      inputCadence.value =
+      inputElevation.value =
+        '';
 
     form.style.display = 'none';
     form.classList.add('hidden');
-    setTimeout(() => (form.style.display = 'grid'), 1000);
+
+    setTimeout(() => {
+      form.style.display = 'grid';
+    }, 1000);
   }
+
+  ///////////////////////////////////////
+  // TOGGLE FORM FIELDS
 
   _toggleElevationField() {
     inputElevation.closest('.form__row').classList.toggle('form__row--hidden');
+
     inputCadence.closest('.form__row').classList.toggle('form__row--hidden');
   }
 
-  _newWorkout(e) {
-    const validInputs = (...inputs) =>
-      inputs.every(inp => Number.isFinite(inp));
-    const allPositive = (...inputs) => inputs.every(inp => inp > 0);
+  ///////////////////////////////////////
+  // CREATE NEW WORKOUT
 
+  _newWorkout(e) {
     e.preventDefault();
 
-    // Get data from form
+    if (!this.#mapEvent) {
+      alert('Please click on the map to select a workout location.');
+      return;
+    }
+
+    const validInputs = (...inputs) =>
+      inputs.every(inp => Number.isFinite(inp));
+
+    const allPositive = (...inputs) => inputs.every(inp => inp > 0);
+
     const type = inputType.value;
     const distance = +inputDistance.value;
     const duration = +inputDuration.value;
+
     const { lat, lng } = this.#mapEvent.latlng;
+
     let workout;
 
-    // If workout running, create running object
+    // RUNNING
     if (type === 'running') {
       const cadence = +inputCadence.value;
 
-      // Check if data is valid
       if (
-        // !Number.isFinite(distance) ||
-        // !Number.isFinite(duration) ||
-        // !Number.isFinite(cadence)
         !validInputs(distance, duration, cadence) ||
         !allPositive(distance, duration, cadence)
-      )
-        return alert('Inputs have to be positive numbers!');
+      ) {
+        alert('Inputs have to be positive numbers!');
+        return;
+      }
 
       workout = new Running([lat, lng], distance, duration, cadence);
     }
 
-    // If workout cycling, create cycling object
+    // CYCLING
     if (type === 'cycling') {
       const elevation = +inputElevation.value;
 
       if (
         !validInputs(distance, duration, elevation) ||
         !allPositive(distance, duration)
-      )
-        return alert('Inputs have to be positive numbers!');
+      ) {
+        alert('Inputs have to be positive numbers!');
+        return;
+      }
 
       workout = new Cycling([lat, lng], distance, duration, elevation);
     }
 
-    // Add new object to workout array
+    // ADD WORKOUT
     this.#workouts.push(workout);
 
-    // Render workout on map as marker
+    // RENDER MARKER
     this._renderWorkoutMarker(workout);
 
-    // Render workout on list
+    // RENDER WORKOUT LIST
     this._renderWorkout(workout);
 
-    // Hide form + clear input fields
+    // HIDE FORM
     this._hideForm();
 
-    // Set local storage to all workouts
+    // SAVE TO LOCAL STORAGE
     this._setLocalStorage();
   }
 
+  ///////////////////////////////////////
+  // RENDER MAP MARKER
+
   _renderWorkoutMarker(workout) {
+    if (!this.#map) return;
+
     L.marker(workout.coords)
       .addTo(this.#map)
       .bindPopup(
@@ -218,18 +290,22 @@ class App {
           autoClose: false,
           closeOnClick: false,
           className: `${workout.type}-popup`,
-        })
+        }),
       )
       .setPopupContent(
-        `${workout.type === 'running' ? '🏃‍♂️' : '🚴‍♀️'} ${workout.description}`
+        `${workout.type === 'running' ? '🏃‍♂️' : '🚴‍♀️'} ${workout.description}`,
       )
       .openPopup();
   }
+
+  ///////////////////////////////////////
+  // RENDER WORKOUT LIST
 
   _renderWorkout(workout) {
     let html = `
       <li class="workout workout--${workout.type}" data-id="${workout.id}">
         <h2 class="workout__title">${workout.description}</h2>
+
         <div class="workout__details">
           <span class="workout__icon">${
             workout.type === 'running' ? '🏃‍♂️' : '🚴‍♀️'
@@ -237,6 +313,7 @@ class App {
           <span class="workout__value">${workout.distance}</span>
           <span class="workout__unit">km</span>
         </div>
+
         <div class="workout__details">
           <span class="workout__icon">⏱</span>
           <span class="workout__value">${workout.duration}</span>
@@ -244,13 +321,14 @@ class App {
         </div>
     `;
 
-    if (workout.type === 'running')
+    if (workout.type === 'running') {
       html += `
         <div class="workout__details">
           <span class="workout__icon">⚡️</span>
           <span class="workout__value">${workout.pace.toFixed(1)}</span>
           <span class="workout__unit">min/km</span>
         </div>
+
         <div class="workout__details">
           <span class="workout__icon">🦶🏼</span>
           <span class="workout__value">${workout.cadence}</span>
@@ -258,14 +336,16 @@ class App {
         </div>
       </li>
       `;
+    }
 
-    if (workout.type === 'cycling')
+    if (workout.type === 'cycling') {
       html += `
         <div class="workout__details">
           <span class="workout__icon">⚡️</span>
           <span class="workout__value">${workout.speed.toFixed(1)}</span>
           <span class="workout__unit">km/h</span>
         </div>
+
         <div class="workout__details">
           <span class="workout__icon">⛰</span>
           <span class="workout__value">${workout.elevationGain}</span>
@@ -273,12 +353,15 @@ class App {
         </div>
       </li>
       `;
+    }
 
-    form.insertAdjacentHTML('afterend', html);
+    containerWorkouts.insertAdjacentHTML('beforeend', html);
   }
 
+  ///////////////////////////////////////
+  // MOVE MAP TO WORKOUT
+
   _moveToPopup(e) {
-    // BUGFIX: When we click on a workout before the map has loaded, we get an error. But there is an easy fix:
     if (!this.#map) return;
 
     const workoutEl = e.target.closest('.workout');
@@ -286,8 +369,10 @@ class App {
     if (!workoutEl) return;
 
     const workout = this.#workouts.find(
-      work => work.id === workoutEl.dataset.id
+      work => work.id === workoutEl.dataset.id,
     );
+
+    if (!workout) return;
 
     this.#map.setView(workout.coords, this.#mapZoomLevel, {
       animate: true,
@@ -295,31 +380,79 @@ class App {
         duration: 1,
       },
     });
-
-    // using the public interface
-    // workout.click();
   }
+
+  ///////////////////////////////////////
+  // SAVE WORKOUTS
 
   _setLocalStorage() {
     localStorage.setItem('workouts', JSON.stringify(this.#workouts));
   }
 
+  ///////////////////////////////////////
+  // GET WORKOUTS FROM LOCAL STORAGE
+
   _getLocalStorage() {
-    const data = JSON.parse(localStorage.getItem('workouts'));
+    try {
+      const data = JSON.parse(localStorage.getItem('workouts'));
 
-    if (!data) return;
+      if (!data) return;
 
-    this.#workouts = data;
+      this.#workouts = data
+        .map(work => {
+          if (work.type === 'running') {
+            const workout = new Running(
+              work.coords,
+              work.distance,
+              work.duration,
+              work.cadence,
+            );
 
-    this.#workouts.forEach(work => {
-      this._renderWorkout(work);
-    });
+            workout.id = work.id;
+            workout.date = new Date(work.date);
+            workout.clicks = work.clicks || 0;
+
+            return workout;
+          }
+
+          if (work.type === 'cycling') {
+            const workout = new Cycling(
+              work.coords,
+              work.distance,
+              work.duration,
+              work.elevationGain,
+            );
+
+            workout.id = work.id;
+            workout.date = new Date(work.date);
+            workout.clicks = work.clicks || 0;
+
+            return workout;
+          }
+
+          return null;
+        })
+        .filter(Boolean);
+
+      this.#workouts.forEach(work => {
+        this._renderWorkout(work);
+      });
+    } catch (error) {
+      console.error('Could not load saved workouts:', error);
+      this.#workouts = [];
+    }
   }
+
+  ///////////////////////////////////////
+  // RESET APPLICATION
 
   reset() {
     localStorage.removeItem('workouts');
     location.reload();
   }
 }
+
+///////////////////////////////////////
+// START APPLICATION
 
 const app = new App();
